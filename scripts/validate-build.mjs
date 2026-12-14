@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from 'node:crypto'
 import { access, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -42,10 +43,14 @@ const inlineSearchIndex = JSON.parse(inlineSearchMatch[1])
 if (!Array.isArray(inlineSearchIndex) || inlineSearchIndex.length !== catalog.logos.length) {
   throw new Error('inline local search index does not match the catalog')
 }
-const executableScripts = [...indexHtml.matchAll(/<script\b([^>]*)>[\s\S]*?<\/script>/g)].filter(
+const executableScripts = [...indexHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter(
   (match) => !/type="application\/json"/.test(match[1])
 )
-if (executableScripts.some((match) => !/\bsrc=/.test(match[1]))) {
+const inline = executableScripts.filter((match) => !/\bsrc=/.test(match[1]))
+if (inline.length !== 1) throw new Error('expected only the inline monitoring loader')
+const hash = createHash('sha256').update(inline[0][2]).digest('base64')
+const scriptPolicy = (await readFile(resolve(dist, '_headers'), 'utf8')).match(/script-src [^;\n]+/)?.[0]
+if (!scriptPolicy?.includes(`'sha256-${hash}'`)) {
   throw new Error('homepage contains executable inline JavaScript blocked by the production CSP')
 }
 if (!executableScripts.some((match) => /src="\/_astro\/.+\.js"/.test(match[1]))) {
